@@ -5,27 +5,27 @@ services:
     image: ghcr.io/bubuntux/nordvpn:latest
     container_name: nordvpn
     cap_add:
-      - NET_ADMIN                                                                    # Required for NordVPN to control network routing
-      - NET_RAW                                                                      # Required for packet manipulation
+      - NET_ADMIN
+      - NET_RAW
     environment:
-      - TOKEN=       # Paste your generated token here
-      - TECHNOLOGY=NordLynx                                                          # Uses fast WireGuard-based connections
-      - CONNECT=United_States                                                        # Change to your preferred country/city
+      - TOKEN=                                                                       # Paste your generated token here
+      - TECHNOLOGY=NordLynx
+      - CONNECT=United_States
       - NETWORK=xxx.xxx.xx.x/24                                                      # CHANGE THIS to your home router's local subnet
-      - POST_CONNECT=nordvpn whitelist add subnet xxx.xxx.xx.x/24 && nordvpn whitelist add port 8080                                         # FORCE NORDVPN DAEMON TO MANUALLY BYPASS LAN & WEB PORT INSIDE IPTABLES
-      - KILLSWITCH=Enable                                                            # Disconnects network immediately if VPN drops
+      - POST_CONNECT=nordvpn whitelist add subnet xxx.xxx.xx.x/24 && nordvpn whitelist add port 8080
+      - KILLSWITCH=Enable
     ports:
-      - 8080:8080                                                                    # qBittorrent Web UI port exposed on the VPN container
-      - 6881:6881                                                                    # Torrent incoming TCP port
-      - 6881:6881/udp                                                                # Torrent incoming UDP port
+      - 8080:8080                                                                    # qBittorrent Web UI
+      - 6881:6881
+      - 6881:6881/udp
     sysctls:
-      - net.ipv4.ip_forward=1                                                        # Enables IP routing for the combined network
+      - net.ipv4.ip_forward=1
     restart: unless-stopped
 
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
     container_name: qbittorrent
-    network_mode: "service:vpn"                                                      # Locks qBittorrent's network entirely into the VPN
+    network_mode: "service:vpn"
     environment:
       - PUID=1000
       - PGID=1000
@@ -36,14 +36,13 @@ services:
       - /mnt/nfs/plex/data/torrents:/data/torrents
     restart: unless-stopped
     depends_on:
-      - vpn                                                                          # Ensures the VPN boots first
+      - vpn
 
   sonarr:
     image: lscr.io/linuxserver/sonarr:latest
     container_name: sonarr
-    network_mode: bridge
     ports:
-      - "8989:8989"                                                                  # Exposes Sonarr Web UI
+      - "8989:8989"
     environment:
       - PUID=1000
       - PGID=1000
@@ -53,26 +52,11 @@ services:
       - /mnt/nfs/plex/data:/data
     restart: unless-stopped
 
-  prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
-    container_name: prowlarr
-    network_mode: bridge
-    ports:
-      - "9696:9696"                                                                  # Exposes Prowlarr Web UI
-    environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=America/New_York
-    volumes:
-      - /volume1/docker/arr-stack/prowlarr/data:/config
-    restart: unless-stopped
-
   radarr:
     image: lscr.io/linuxserver/radarr:latest
     container_name: radarr
-    network_mode: bridge
     ports:
-      - "7878:7878"                                                                  # Exposes Radarr Web UI
+      - "7878:7878"
     environment:
       - PUID=1000
       - PGID=1000
@@ -82,26 +66,96 @@ services:
       - /mnt/nfs/plex/data:/data
     restart: unless-stopped
 
-  overseerr:
-    image: lscr.io/linuxserver/overseerr:latest
-    container_name: overseerr
-    network_mode: bridge
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
     ports:
-      - "5055:5055"                                                                  # Exposes Overseerr Web UI
+      - "9696:9696"
     environment:
       - PUID=1000
       - PGID=1000
       - TZ=America/New_York
     volumes:
-      - /volume1/docker/arr-stack/overseerr/config:/config
+      - /volume1/docker/arr-stack/prowlarr/data:/config
+    restart: unless-stopped
+
+  byparr:
+    image: ghcr.io/thephaseless/byparr:latest
+    container_name: byparr
+    shm_size: "1gb"                                                                  # Required for headless browser stability in Proxmox LXC
+    tmpfs:
+      - /tmp:exec,mode=1777,size=1G
+    ports:
+      - "8191:8191"
+    environment:
+      - LOG_LEVEL=INFO
+      - TZ=America/New_York
+    restart: unless-stopped
+
+  byparr-proxy:
+    image: ghcr.io/omerefr/byparr-proxy:latest
+    container_name: byparr-proxy
+    ports:
+      - "8888:8888"
+    environment:
+      - UPSTREAM=https://1337x.to                                                    # Target Cloudflare-blocked indexer URL
+      - BYPARR=http://byparr:8191                                                    # Connects internally to the Byparr service above
+      - PORT=8888
+      - LOG_LEVEL=INFO
+    depends_on:
+      - byparr
+    restart: unless-stopped
+
+  chaptarr:
+    image: chaptarr/chaptarr:latest
+    container_name: chaptarr
+    ports:
+      - "8789:8789"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - UMASK=002
+      - TZ=America/New_York
+    volumes:
+      - /volume1/docker/arr-stack/chaptarr/config:/config
+      - /mnt/nfs/plex/data:/data                                                     # Same root mount as Sonarr/Radarr for atomic moves
+    restart: unless-stopped
+
+  calibre-web-automated:
+    image: crocodilestick/calibre-web-automated:latest
+    container_name: calibre-web-automated
+    ports:
+      - "8083:8083"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+      - NETWORK_SHARE_MODE=true                                                      # Prevents SQLite locking over NFS/SMB
+      - CWA_WATCH_MODE=poll                                                          # Detects new books over NFS/SMB mounts
+    volumes:
+      - /volume1/docker/arr-stack/cwa/config:/config
+      - /mnt/nfs/plex/data/media/books-ingest:/cwa-book-ingest
+      - /mnt/nfs/plex/data/media/books:/calibre-library
+    restart: unless-stopped
+
+  seerr:
+    image: ghcr.io/seerr-team/seerr:latest
+    container_name: seerr
+    init: true                                                                       # Required by Seerr v3+ for proper process handling
+    ports:
+      - "5055:5055"
+    environment:
+      - TZ=America/New_York
+      - LOG_LEVEL=info
+    volumes:
+      - /volume1/docker/arr-stack/seerr:/app/config                                  # Note: Seerr uses /app/config (not /config)
     restart: unless-stopped
 
   bazarr:
     image: lscr.io/linuxserver/bazarr:latest
     container_name: bazarr
-    network_mode: bridge
     ports:
-      - "6767:6767"                                                                  # Exposes Bazarr Web UI
+      - "6767:6767"
     environment:
       - PUID=1000
       - PGID=1000
