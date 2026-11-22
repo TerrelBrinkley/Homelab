@@ -5,3 +5,5 @@ launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.user.calibre-icloud-sy
 plutil -lint ~/Library/LaunchAgents/com.user.calibre-icloud-sync.plist
 
 cat /tmp/calibre-icloud-sync.out
+
+launchctl kickstart -k gui/$(id -u)/com.user.calibre-icloud-sync
