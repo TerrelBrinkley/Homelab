@@ -22,6 +22,19 @@ services:
       - net.ipv4.ip_forward=1
     restart: unless-stopped
 
+  mam-ip-updater:
+    image: myanonamouse/seedboxapi:latest
+    container_name: mam-ip-updater
+    network_mode: "service:vpn"
+    depends_on:
+      - vpn
+    environment:
+      - mam_id=PASTE_YOUR_MAM_ID_HERE
+      - interval=60
+    volumes:
+      - /path/to/appdata/mam:/config
+    restart: unless-stopped
+  
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
     container_name: qbittorrent
