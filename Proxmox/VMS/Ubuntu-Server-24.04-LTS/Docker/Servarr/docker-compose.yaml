@@ -2,24 +2,26 @@ version: "3.8"
 
 services:
   vpn:
-    image: ghcr.io/bubuntux/nordvpn:latest
+    image: qmcgaw/gluetun:latest
     container_name: nordvpn
     cap_add:
       - NET_ADMIN
-      - NET_RAW
-    environment:
-      - TOKEN=                                                                       # Paste your generated token here
-      - TECHNOLOGY=NordLynx
-      - CONNECT=United_States
-      - NETWORK=xxx.xxx.xx.x/24                                                      # CHANGE THIS to your home router's local subnet
-      - POST_CONNECT=nordvpn whitelist add subnet xxx.xxx.xx.x/24 && nordvpn whitelist add port 8080
-      - KILLSWITCH=Enable
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:                                                                 
+      - VPN_SERVICE_PROVIDER=nordvpn
+      - VPN_TYPE=openvpn
+      - OPENVPN_USER=PASTE_YOUR_OPENVPN_USER_HERE
+      - OPENVPN_PASSWORD=PASTE_YOUR_OPENVPN_PASSWORD_HERE
+      - SERVER_COUNTRIES=United_States                                                
+      - FIREWALL_OUTBOUND_SUBNETS=PASTE_YOUR_FIREWALL_OUTBOUND_SUBNETS_HERE
+      - DOT=off
+      - DNS_ADDRESS=1.1.1.1
+      - TZ=America/New_York
     ports:
-      - 8080:8080                                                                    # qBittorrent Web UI
+      - 8080:8080                                                                   
       - 6881:6881
       - 6881:6881/udp
-    sysctls:
-      - net.ipv4.ip_forward=1
     restart: unless-stopped
 
   mam-ip-updater:
@@ -30,9 +32,9 @@ services:
       - vpn
     environment:
       - mam_id=PASTE_YOUR_MAM_ID_HERE
-      - interval=60
+      - interval=5
     volumes:
-      - /path/to/appdata/mam:/config
+      - /volume1/docker/arr-stack/mam-ip-updater/config:/config
     restart: unless-stopped
   
   qbittorrent:
@@ -95,26 +97,22 @@ services:
   byparr:
     image: ghcr.io/thephaseless/byparr:latest
     container_name: byparr
-    shm_size: "1gb"                                                                  # Required for headless browser stability in Proxmox LXC
-    tmpfs:
-      - /tmp:exec,mode=1777,size=1G
-    ports:
-      - "8191:8191"
     environment:
       - LOG_LEVEL=INFO
-      - TZ=America/New_York
+    ports:
+      - 8191:8191
     restart: unless-stopped
 
   byparr-proxy:
-    image: ghcr.io/omerefr/byparr-proxy:latest
+    build: https://github.com/omerefr/byparr-proxy.git#main                          # Builds directly from GitHub since no ghcr.io image exists
     container_name: byparr-proxy
     ports:
       - "8888:8888"
     environment:
       - UPSTREAM=https://1337x.to                                                    # Target Cloudflare-blocked indexer URL
-      - BYPARR=http://byparr:8191                                                    # Connects internally to the Byparr service above
+      - BYPARR=http://byparr:8191/v1                                                 # Must include /v1 endpoint
+      - TIMEOUT_MS=60000
       - PORT=8888
-      - LOG_LEVEL=INFO
     depends_on:
       - byparr
     restart: unless-stopped
