@@ -1,7 +1,0 @@
----
-- name: "Check remote clients connectivity"
-  hosts: all
-
-  tasks:
-    - name: Test Connectivity
-      ping:
